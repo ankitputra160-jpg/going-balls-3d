@@ -13,8 +13,9 @@ android {
     defaultConfig {
         applicationId "com.goingballs3d.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        def ghRunNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+        versionCode ghRunNumber
+        versionName "1.0.${ghRunNumber}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,8 +23,28 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        goingBalls {
+            def ksFile = file("going-balls-fixed.jks")
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storeType "PKCS12"
+                storePassword System.getenv("KEYSTORE_PASSWORD") ?: "goingballs3d_fixed_2026"
+                keyAlias System.getenv("KEY_ALIAS") ?: "goingballs"
+                keyPassword System.getenv("KEY_PASSWORD") ?: "goingballs3d_fixed_2026"
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (file("going-balls-fixed.jks").exists()) {
+                signingConfig signingConfigs.goingBalls
+            }
+        }
         release {
+            if (file("going-balls-fixed.jks").exists()) {
+                signingConfig signingConfigs.goingBalls
+            }
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

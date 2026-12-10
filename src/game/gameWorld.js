@@ -172,7 +172,7 @@ export class GameWorld {
         const now = performance.now();
         if (now - this.lastSmashTime > 140) {
           this.lastSmashTime = now;
-          this.audioEngine.playOneShot('box_smash_crunch', 0.9);
+          this.audioEngine.playOneShot('box_smash_crunch', 1.0);
           this._spawnParticles(pos.x, pos.y, pos.z, '#c084fc', 10, 6);
         }
       },
@@ -378,6 +378,7 @@ export class GameWorld {
     this.ballMesh.position.set(pt.x, pt.y, pt.z);
     this.ballMesh.quaternion.set(0, 0, 0, 1);
     this.audioEngine.resetFlightState();
+    this.autoPilot.resetStuckTracker(pt.z);
   }
 
   silentRespawnAtCheckpoint() {
@@ -540,6 +541,10 @@ export class GameWorld {
         }
       }
 
+      if (this.autoPilot.enabled && this.autoPilot.checkStuck(bPos, bVel, dt)) {
+        this.silentRespawnAtCheckpoint();
+      }
+
       const refY = this._referenceTrackYAtZ(bPos.z);
       if (bPos.y < refY - 9.0) {
         this.isFallen = true;
@@ -615,7 +620,7 @@ export class GameWorld {
         if (!cp.triggered && bPos.z >= cp.z - 1.2 && Math.abs(bPos.x - cp.x) < 3.0) {
           cp.triggered = true;
           this.lastCheckpoint = { x: cp.x, y: cp.y + 0.25, z: cp.z };
-          this.audioEngine.playOneShot('checkpoint_win', 0.52, 1.15);
+          this.audioEngine.playOneShot('checkpoint_win', 0.96, 1.15);
           this._spawnParticles(cp.x, cp.y + 1.2, cp.z, '#22d3ee', 8, 4);
         }
       }
@@ -648,7 +653,7 @@ export class GameWorld {
         ) {
           this.lastBoostTime = now;
           bVel.z = Math.max(bVel.z, pad.boostSpeed);
-          this.audioEngine.playOneShot('speed_boost', 0.88);
+          this.audioEngine.playOneShot('speed_boost', 1.0);
           this._spawnParticles(bPos.x, bPos.y, bPos.z, '#38bdf8', 10, 6);
         }
       }
@@ -656,14 +661,14 @@ export class GameWorld {
       for (const jz of seg.jumpZones) {
         if (!jz.triggered && bPos.z >= jz.zMin && bPos.z <= jz.zMax && Math.abs(bPos.y - jz.y) < 2.2) {
           jz.triggered = true;
-          this.audioEngine.playOneShot('ball_jump', 0.85);
+          this.audioEngine.playOneShot('ball_jump', 0.98);
         }
       }
 
       for (const pt of seg.portals) {
         if (!pt.triggered && bPos.z >= pt.z - 0.9 && Math.abs(bPos.x - pt.x) < 3.4) {
           pt.triggered = true;
-          this.audioEngine.playOneShot('portal_chime', 0.92);
+          this.audioEngine.playOneShot('portal_chime', 1.0);
           this._transitionBiome(pt.biome);
           this._spawnParticles(pt.x, pt.y, pt.z, pt.biome.accent || '#38bdf8', 16, 8);
         }
@@ -673,7 +678,7 @@ export class GameWorld {
         if (!fz.triggered && this.mode === 'levels' && bPos.z >= fz.z) {
           fz.triggered = true;
           this.isFinished = true;
-          this.audioEngine.playOneShot('checkpoint_win', 0.95);
+          this.audioEngine.playOneShot('checkpoint_win', 1.0);
           this._spawnParticles(bPos.x, bPos.y + 1.2, bPos.z, '#facc15', 22, 9);
           if (this.onStateEvent) {
             this.onStateEvent({ type: 'level_complete', level: this.currentLevel, runCoins: this.runCoins });

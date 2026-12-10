@@ -1,9 +1,10 @@
-// audioEngine.js — Continuous Speed-Reactive Web Audio Engine
+// audioEngine.js — Continuous Speed-Reactive Web Audio Engine with Master Limiter
 export class GameAudioEngine {
   constructor(basePath = './assets/06_custom_sfx_wav/') {
     this.basePath = basePath;
     this.ctx = null;
     this.masterGain = null;
+    this.compressor = null;
     this.buffers = new Map();
     this.rollSource = null;
     this.rollGain = null;
@@ -30,9 +31,17 @@ export class GameAudioEngine {
       if (!AudioCtx) return;
       if (!this.ctx) {
         this.ctx = new AudioCtx();
+        this.compressor = this.ctx.createDynamicsCompressor();
+        this.compressor.threshold.setValueAtTime(-6, this.ctx.currentTime);
+        this.compressor.knee.setValueAtTime(12, this.ctx.currentTime);
+        this.compressor.ratio.setValueAtTime(8, this.ctx.currentTime);
+        this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
+        this.compressor.release.setValueAtTime(0.15, this.ctx.currentTime);
+        this.compressor.connect(this.ctx.destination);
+
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.value = this.muted ? 0 : 1;
-        this.masterGain.connect(this.ctx.destination);
+        this.masterGain.gain.value = this.muted ? 0 : 1.0;
+        this.masterGain.connect(this.compressor);
       }
 
       const files = [
@@ -121,7 +130,7 @@ export class GameAudioEngine {
     this.muted = Boolean(muted);
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(
-        this.muted ? 0 : 1,
+        this.muted ? 0 : 1.0,
         this.ctx.currentTime,
         0.03
       );
@@ -142,9 +151,10 @@ export class GameAudioEngine {
   updateRollingState(speed, isGrounded, dt, verticalImpactSpeed = 0) {
     const norm = Math.min(1.0, speed / 24.0);
     const targetPitch = 0.78 + norm * 0.68; // 0.78x to 1.46x
-    const targetGain = isGrounded && !this.muted && speed > 0.35 ? 0.16 + norm * 0.68 : 0.0;
+    // Rich, full wood rolling rumble (0.80 to 1.00) whenever moving on wood
+    const targetGain = isGrounded && !this.muted && speed > 0.35 ? 0.80 + norm * 0.20 : 0.0;
     const airNorm = Math.min(1.0, speed / 26.0);
-    const airVol = !isGrounded && !this.muted && this.airTime > 0.06 ? 0.12 + airNorm * 0.28 : 0.0;
+    const airVol = !isGrounded && !this.muted && this.airTime > 0.06 ? 0.48 + airNorm * 0.42 : 0.0;
 
     this.lastRollState = {
       speed,
@@ -165,9 +175,9 @@ export class GameAudioEngine {
     if (isGrounded) {
       if (!this.wasGrounded && this.airTime > 0.11) {
         if (this.airTime > 0.42 || Math.abs(verticalImpactSpeed) > 7.5) {
-          this.playOneShot('wood_land_thud_heavy', 0.95);
+          this.playOneShot('wood_land_thud_heavy', 1.0);
         } else {
-          this.playOneShot('wood_land_thud_light', 0.72);
+          this.playOneShot('wood_land_thud_light', 0.95);
         }
       }
       this.airTime = 0;
@@ -179,7 +189,7 @@ export class GameAudioEngine {
       this.airTime += dt;
       // Cut wood roll immediately when airborne; crossfade to air whoosh
       this.rollGain.gain.setTargetAtTime(0.0, now, 0.025);
-      const nextAirVol = !this.muted && this.airTime > 0.06 ? 0.12 + airNorm * 0.28 : 0.0;
+      const nextAirVol = !this.muted && this.airTime > 0.06 ? 0.48 + airNorm * 0.42 : 0.0;
       this.lastRollState.airGain = nextAirVol;
       this.airGain.gain.setTargetAtTime(nextAirVol, now, 0.07);
     }
@@ -198,9 +208,9 @@ export class GameAudioEngine {
 
     if (this.coinStreak >= 3) {
       const pitch = 1.0 + Math.min(0.28, (this.coinStreak - 3) * 0.05);
-      this.playOneShot('coin_combo', 0.82, pitch);
+      this.playOneShot('coin_combo', 1.0, pitch);
     } else {
-      this.playOneShot('coin_collect', 0.78, 0.98 + this.coinStreak * 0.04);
+      this.playOneShot('coin_collect', 0.96, 0.98 + this.coinStreak * 0.04);
     }
   }
 
@@ -208,12 +218,13 @@ export class GameAudioEngine {
     const nowSec = performance.now() / 1000;
     if (nowSec - this.lastBumpTime < 0.14) return;
     this.lastBumpTime = nowSec;
-    const vol = Math.max(0.25, Math.min(0.9, impactStrength));
+    const vol = Math.max(0.95, Math.min(1.0, 0.95 + impactStrength * 0.05));
     this.playOneShot('side_wall_bump', vol, 0.94 + Math.random() * 0.12);
   }
 
-  playOneShot(name, volume = 0.85, pitch = 1.0) {
-    this.recentPlays.push({ name, volume, pitch, time: performance.now() });
+  playOneShot(name, volume = 0.98, pitch = 1.0) {
+    const normalizedVol = Math.max(0.95, Math.min(1.0, volume));
+    this.recentPlays.push({ name, volume: normalizedVol, pitch, time: performance.now() });
     if (this.recentPlays.length > 40) this.recentPlays.shift();
 
     if (!this.unlocked || this.muted || !this.ctx || !this.masterGain) return;
@@ -223,7 +234,7 @@ export class GameAudioEngine {
     const gain = this.ctx.createGain();
     src.buffer = buf;
     src.playbackRate.value = pitch;
-    gain.gain.value = volume;
+    gain.gain.value = normalizedVol;
     src.connect(gain);
     gain.connect(this.masterGain);
     src.start(0);

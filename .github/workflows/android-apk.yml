@@ -14,7 +14,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 24 (required by Capacitor CLI 9)
         uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -31,11 +31,27 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Decode fixed Android signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/going-balls-fixed.jks
+          keytool -list -keystore android/app/going-balls-fixed.jks -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD"
+
       - name: Build Android Debug APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x android/gradlew
           cd android
           ./gradlew assembleDebug
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
+          fi
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4

@@ -207,10 +207,42 @@ export class SmartAutoPilot {
     this.enabled = false;
     this.wobbleTimer = 0;
     this.respawnTimer = null;
+    this.stuckTimer = 0;
+    this.stuckAnchorZ = null;
+  }
+
+  resetStuckTracker(currentZ = null) {
+    this.stuckTimer = 0;
+    this.stuckAnchorZ = currentZ;
+  }
+
+  checkStuck(ballPos, ballVel, dt) {
+    if (!this.enabled) {
+      this.resetStuckTracker(null);
+      return false;
+    }
+    if (this.stuckAnchorZ === null) {
+      this.stuckAnchorZ = ballPos.z;
+    }
+    const speed = Math.hypot(ballVel.x, ballVel.z);
+    const zProgress = Math.abs(ballPos.z - this.stuckAnchorZ);
+    if (speed >= 0.6 && zProgress >= 0.25) {
+      this.stuckTimer = 0;
+      this.stuckAnchorZ = ballPos.z;
+      return false;
+    }
+    this.stuckTimer += dt;
+    if (this.stuckTimer >= 1.0) {
+      this.stuckTimer = 0;
+      this.stuckAnchorZ = null;
+      return true;
+    }
+    return false;
   }
 
   setEnabled(flag) {
     this.enabled = Boolean(flag);
+    this.resetStuckTracker(null);
     if (!this.enabled && this.respawnTimer) {
       clearTimeout(this.respawnTimer);
       this.respawnTimer = null;

@@ -146,8 +146,8 @@ export class AssetLibrary {
         : variant === 'plank'
           ? './assets/02_track_and_sky_textures/wood.png'
           : './assets/02_track_and_sky_textures/walnut-wood-texture-2.jpg';
-    const repY = Math.max(1, Math.round(length / 4));
-    const key = `wood|${variant}|${repY}`;
+    const repY = 1;
+    const key = `wood|${variant}|unit`;
     if (this.materials.has(key)) return this.materials.get(key);
 
     const map = this.loadTexture(texPath, { repeatX: 1, repeatY: repY, srgb: true });
@@ -168,8 +168,8 @@ export class AssetLibrary {
   }
 
   getStripeBridgeMaterial(length = 12) {
-    const repY = Math.max(2, Math.round(length / 2.2));
-    const key = `stripe|${repY}`;
+    const repY = 1;
+    const key = 'stripe|unit';
     if (this.materials.has(key)) return this.materials.get(key);
 
     const map = this.loadTexture('./assets/02_track_and_sky_textures/1 inch yellow black stripes.jpg', {
@@ -225,8 +225,8 @@ export class AssetLibrary {
   }
 
   getStripeRailMaterial(length = 12) {
-    const repY = Math.max(3, Math.round(length / 1.4));
-    const key = `stripe_rail|${repY}`;
+    const repY = 1;
+    const key = 'stripe_rail|unit';
     if (this.materials.has(key)) return this.materials.get(key);
 
     const map = this.loadTexture('./assets/02_track_and_sky_textures/1 inch yellow black stripes.jpg', {
@@ -244,8 +244,8 @@ export class AssetLibrary {
   }
 
   getRailMaterial(length = 10) {
-    const repY = Math.max(1, Math.round(length / 3));
-    const key = `rail|${repY}`;
+    const repY = 1;
+    const key = 'rail|unit';
     if (this.materials.has(key)) return this.materials.get(key);
 
     const map = this.loadTexture('./assets/03_pbr_textures_png/Metal/Metal_Albedo.png', {
@@ -270,8 +270,8 @@ export class AssetLibrary {
   }
 
   getRoadMaterial(length = 12) {
-    const repY = Math.max(1, Math.round(length / 4));
-    const key = `road|${repY}`;
+    const repY = 1;
+    const key = 'road|unit';
     if (this.materials.has(key)) return this.materials.get(key);
 
     const map = this.loadTexture('./assets/02_track_and_sky_textures/road.jpg', {

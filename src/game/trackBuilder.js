@@ -13,6 +13,32 @@ const RIVAL_SPHERE_GEO = new THREE.SphereGeometry(0.65, 24, 24);
 const PENDULUM_HEAD_GEO = new THREE.CylinderGeometry(0.65, 0.65, 1.35, 16);
 PENDULUM_HEAD_GEO.rotateZ(Math.PI / 2);
 
+function applyBoxUVWrapping(geo, w, h, l, tileU = 4.0, tileV = 4.0) {
+  const uv = geo.attributes.uv;
+  if (!uv) return;
+  // Three.js BoxGeometry 6 faces (4 vertices each):
+  // 0: +X (l x h), 1: -X (l x h), 2: +Y (w x l), 3: -Y (w x l), 4: +Z (w x h), 5: -Z (w x h)
+  for (let f = 0; f < 6; f++) {
+    const base = f * 4;
+    for (let k = 0; k < 4; k++) {
+      const idx = base + k;
+      const u = uv.getX(idx);
+      const v = uv.getY(idx);
+      if (f === 0 || f === 1) {
+        // Side faces: map grain/stripes along Z (l) into V, thickness (h) into U
+        uv.setXY(idx, v * (h / tileU), u * (l / tileV));
+      } else if (f === 2 || f === 3) {
+        // Top & bottom faces: width (w) into U, length (l) into V
+        uv.setXY(idx, u * (w / tileU), v * (l / tileV));
+      } else {
+        // Front & back faces: width (w) into U, height (h) into V
+        uv.setXY(idx, u * (w / tileU), v * (h / tileU));
+      }
+    }
+  }
+  uv.needsUpdate = true;
+}
+
 function lerp(a, b, t) {
   return a + (b - a) * t;
 }
@@ -72,8 +98,12 @@ export class TrackBuilder {
       mat,
       physMat = this.materials.trackMat,
       isRail = false,
+      tileU = isRail ? 1.4 : 4.2,
+      tileV = isRail ? 1.4 : 4.2,
+      seamOverlap = !isRail ? 0.08 : 0,
     }) => {
       const geo = new THREE.BoxGeometry(w, h, l);
+      applyBoxUVWrapping(geo, w, h, l, tileU, tileV);
       disposableGeos.push(geo);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(cx, cy, cz);
@@ -82,10 +112,12 @@ export class TrackBuilder {
       mesh.castShadow = true;
       group.add(mesh);
 
+      // Slightly overlap consecutive deck physics colliders (+0.08m longitudinal) with flush Y-top to prevent seam snagging
+      const physL = l + seamOverlap;
       const body = new CANNON.Body({
         mass: 0,
         material: physMat,
-        shape: new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, l / 2)),
+        shape: new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, physL / 2)),
       });
       body.position.set(cx, cy, cz);
       body.quaternion.setFromEuler(rotX, rotY, rotZ, 'YXZ');
@@ -449,6 +481,8 @@ export class TrackBuilder {
           h: 0.55,
           l: bridgeLen,
           mat: bridgeMat,
+          tileU: Math.max(1.4, bridgeWidth),
+          tileV: 2.2,
         });
 
         // Exit deck
@@ -562,6 +596,9 @@ export class TrackBuilder {
           l: rampLen,
           rotX: -rampAngle,
           mat: this.assets.getStripeBridgeMaterial(rampLen),
+          tileU: 4.4,
+          tileV: 2.2,
+          seamOverlap: 0.04,
         });
         addRailsForDeck({
           cx: startX,
