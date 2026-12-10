@@ -1,0 +1,9 @@
+{
+  "appId": "com.goingballs3d.app",
+  "appName": "Going Balls 3D",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  }
+}

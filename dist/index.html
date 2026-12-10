@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Going Balls 3D — 30 Levels &amp; Infinite Live</title>
+    <script type="module" crossorigin src="./assets/index-B9pZH5-x.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-Jo2Cxifh.css">
+  </head>
+  <body class="layout-horizontal">
+    <div id="game-container"></div>
+    <div id="speed-lines" aria-hidden="true"></div>
+
+    <div id="game-hud">
+      <!-- Top HUD Pill / Bar -->
+      <div class="hud-top hud-panel">
+        <span id="hud-mode-label" class="hud-chip">LVL 1</span>
+        <span class="hud-chip">
+          <span class="hud-coin-dot"></span>
+          <span id="hud-coins">0</span>
+        </span>
+        <span id="hud-speed-dist" class="hud-chip hud-speed-dist">0m · 0 km/h</span>
+      </div>
+
+      <!-- Manual-Only Menu & Audio Controls -->
+      <button id="menu-open-btn" class="hud-pill-btn menu-open-btn hud-panel manual-only" title="Levels, Infinite & Skins">
+        ☰ Levels
+      </button>
+
+      <button id="mute-btn" class="hud-pill-btn mute-btn hud-panel manual-only" title="Mute / Unmute">
+        🔊
+      </button>
+
+      <!-- Auto-Pilot Toggle -->
+      <button id="autopilot-btn" class="hud-pill-btn autopilot-btn hud-panel" title="Toggle Smart Auto-Pilot">
+        🤖 Auto: OFF
+      </button>
+
+      <!-- Tiny Corner Hide-UI Eye Button -->
+      <button id="ui-toggle-btn" class="ui-toggle-btn" title="Hide / Show UI">
+        👁
+      </button>
+
+      <!-- Virtual Joystick (hidden automatically when Auto-Pilot is ON or UI is Hidden) -->
+      <div id="joystick-zone" class="joystick-zone">
+        <div id="joystick-knob" class="joystick-knob"></div>
+      </div>
+    </div>
+
+    <!-- Levels / Infinite / Skins Drawer Modal -->
+    <div id="menu-modal" class="overlay-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 class="modal-title">Going Balls 3D</h2>
+          <button id="menu-close-btn" class="close-btn" aria-label="Close">✕</button>
+        </div>
+
+        <div class="section-label">Game Mode</div>
+        <div class="mode-row">
+          <button id="play-levels-btn" class="primary-btn">Play Current Level</button>
+          <button id="play-infinite-btn" class="secondary-btn">∞ Procedural Infinite</button>
+        </div>
+
+        <div class="section-label">30 Handcrafted Levels</div>
+        <div id="levels-grid" class="levels-grid"></div>
+
+        <div class="section-label">Ball Skins</div>
+        <div id="skins-grid" class="skins-grid"></div>
+      </div>
+    </div>
+
+    <!-- Manual Mode Only: Compact Fall / Retry Modal -->
+    <div id="retry-modal" class="overlay-backdrop hidden">
+      <div class="modal-card compact">
+        <h2 class="modal-title">Fell Off Track!</h2>
+        <p id="retry-subtitle" style="color: #cbd5e1; font-size: 14px; margin: 8px 0 0;">
+          Ready for another roll?
+        </p>
+        <div class="modal-actions">
+          <button id="retry-btn" class="primary-btn">↻ Retry</button>
+          <button id="retry-menu-btn" class="secondary-btn">Levels</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Manual Mode Only: Compact Level Complete Modal -->
+    <div id="win-modal" class="overlay-backdrop hidden">
+      <div class="modal-card compact">
+        <h2 id="win-title" class="modal-title">Level Complete!</h2>
+        <p id="win-subtitle" style="color: #fde047; font-size: 14px; font-weight: 700; margin: 8px 0 0;">
+          +0 Coins Collected
+        </p>
+        <div class="modal-actions">
+          <button id="next-level-btn" class="primary-btn">Next Level →</button>
+          <button id="replay-level-btn" class="secondary-btn">↻ Replay</button>
+        </div>
+      </div>
+    </div>
+
+  </body>
+</html>

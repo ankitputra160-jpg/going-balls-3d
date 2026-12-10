@@ -1,0 +1,22 @@
+{
+  "name": "going-balls-3d",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone 3D Going-Balls rolling ball game with 30 handcrafted levels, procedural infinite mode, smart autopilot, and speed-reactive Web Audio SFX.",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
+    "cannon-es": "^0.20.0",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.1.1",
+    "vite": "^6.0.0"
+  }
+}
