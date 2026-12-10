@@ -9,7 +9,16 @@ export class AssetLibrary {
     this.textures = new Map();
     this.materials = new Map();
     this.propTemplates = new Map();
+    this.maxAnisotropy = 8;
     this.preloadProps();
+  }
+
+  setMaxAnisotropy(aniso) {
+    this.maxAnisotropy = Math.max(4, Number(aniso) || 8);
+    for (const tex of this.textures.values()) {
+      tex.anisotropy = this.maxAnisotropy;
+      tex.needsUpdate = true;
+    }
   }
 
   loadTexture(path, { repeatX = 1, repeatY = 1, srgb = true } = {}) {
@@ -20,7 +29,10 @@ export class AssetLibrary {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(repeatX, repeatY);
-    tex.anisotropy = 4;
+    tex.anisotropy = this.maxAnisotropy;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = true;
     if (srgb) {
       tex.colorSpace = THREE.SRGBColorSpace;
     }
@@ -74,7 +86,9 @@ export class AssetLibrary {
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
+    tex.anisotropy = this.maxAnisotropy;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
     this.textures.set(key, tex);
     return tex;
   }
@@ -110,6 +124,9 @@ export class AssetLibrary {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(1, 2);
+    tex.anisotropy = this.maxAnisotropy;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
     this.textures.set(key, tex);
     return tex;
   }
@@ -135,6 +152,9 @@ export class AssetLibrary {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(2, 2);
+    tex.anisotropy = this.maxAnisotropy;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
     this.textures.set(key, tex);
     return tex;
   }
@@ -342,6 +362,63 @@ export class AssetLibrary {
     });
     this.materials.set(key, mat);
     return mat;
+  }
+
+
+  getCyanTrimMaterial() {
+    const key = '__cyan_trim_mat__';
+    if (this.materials.has(key)) return this.materials.get(key);
+    const mat = new THREE.MeshStandardMaterial({
+      color: '#18b8f0',
+      emissive: '#0284c7',
+      emissiveIntensity: 0.14,
+      roughness: 0.34,
+      metalness: 0.18,
+    });
+    this.materials.set(key, mat);
+    return mat;
+  }
+
+  getWoodTrimMaterial() {
+    const key = '__wood_trim_mat__';
+    if (this.materials.has(key)) return this.materials.get(key);
+    const map = this.loadTexture('./assets/02_track_and_sky_textures/wood.png', {
+      repeatX: 1,
+      repeatY: 1,
+      srgb: true,
+    });
+    const mat = new THREE.MeshStandardMaterial({
+      map,
+      color: '#f3c898',
+      roughness: 0.52,
+      metalness: 0.06,
+    });
+    this.materials.set(key, mat);
+    return mat;
+  }
+
+  getBallShadowTexture() {
+    const key = '__ball_drop_shadow__';
+    if (this.textures.has(key)) return this.textures.get(key);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+    grad.addColorStop(0, 'rgba(12, 18, 32, 0.72)');
+    grad.addColorStop(0.5, 'rgba(12, 18, 32, 0.36)');
+    grad.addColorStop(1, 'rgba(12, 18, 32, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = this.maxAnisotropy;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    this.textures.set(key, tex);
+    return tex;
   }
 
   getWallMaterial(index = 1) {

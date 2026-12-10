@@ -39,6 +39,83 @@ function applyBoxUVWrapping(geo, w, h, l, tileU = 4.0, tileV = 4.0) {
   uv.needsUpdate = true;
 }
 
+
+function buildRibbonGeometry(points, width, height, tileU = 4.2, tileV = 4.2) {
+  const n = points.length;
+  const hw = width / 2;
+  const hh = height / 2;
+
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const indices = [];
+
+  const rings = [];
+  let arcLen = 0;
+
+  for (let i = 0; i < n; i++) {
+    const p = points[i];
+    if (i > 0) arcLen += p.distanceTo(points[i - 1]);
+    const prev = points[Math.max(0, i - 1)];
+    const next = points[Math.min(n - 1, i + 1)];
+    const tangent = new THREE.Vector3().subVectors(next, prev).normalize();
+    // Keep cross-section horizontally level left-to-right
+    const right = new THREE.Vector3(tangent.z, 0, -tangent.x);
+    if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+    else right.normalize();
+    const up = new THREE.Vector3().crossVectors(tangent, right).normalize();
+
+    const tl = p.clone().addScaledVector(right, -hw).addScaledVector(up, hh);
+    const tr = p.clone().addScaledVector(right, hw).addScaledVector(up, hh);
+    const br = p.clone().addScaledVector(right, hw).addScaledVector(up, -hh);
+    const bl = p.clone().addScaledVector(right, -hw).addScaledVector(up, -hh);
+    rings.push({ tl, tr, br, bl, right, up, arcLen });
+  }
+
+  // Add 4 separate side strips (top, bottom, right, left) for crisp flat normals & distortion-free UVs
+  const addStrip = (getA, getB, getNormal, stripWidth, swapUV = false) => {
+    const baseVertex = positions.length / 3;
+    for (let i = 0; i < n; i++) {
+      const r = rings[i];
+      const a = getA(r);
+      const b = getB(r);
+      const nrm = getNormal(r);
+      positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      normals.push(nrm.x, nrm.y, nrm.z, nrm.x, nrm.y, nrm.z);
+      const vAlong = r.arcLen / tileV;
+      const uAcross = stripWidth / tileU;
+      if (swapUV) {
+        uvs.push(0, vAlong, uAcross, vAlong);
+      } else {
+        uvs.push(0, vAlong, uAcross, vAlong);
+      }
+    }
+    for (let i = 0; i < n - 1; i++) {
+      const i0 = baseVertex + i * 2;
+      const i1 = i0 + 1;
+      const i2 = i0 + 2;
+      const i3 = i0 + 3;
+      indices.push(i0, i2, i1, i1, i2, i3);
+    }
+  };
+
+  // Top (+up)
+  addStrip((r) => r.tl, (r) => r.tr, (r) => r.up, width);
+  // Bottom (-up)
+  addStrip((r) => r.br, (r) => r.bl, (r) => r.up.clone().negate(), width);
+  // Right (+right)
+  addStrip((r) => r.tr, (r) => r.br, (r) => r.right, height);
+  // Left (-right)
+  addStrip((r) => r.bl, (r) => r.tl, (r) => r.right.clone().negate(), height);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
 function lerp(a, b, t) {
   return a + (b - a) * t;
 }
@@ -111,6 +188,25 @@ export class TrackBuilder {
       mesh.receiveShadow = !isRail;
       mesh.castShadow = true;
       group.add(mesh);
+
+      if (!isRail && w >= 1.4) {
+        const woodTrimGeo = new THREE.BoxGeometry(0.16, 0.09, l);
+        const cyanTrimGeo = new THREE.BoxGeometry(0.14, h * 0.82, l);
+        applyBoxUVWrapping(woodTrimGeo, 0.16, 0.09, l, 1.5, 4.0);
+        disposableGeos.push(woodTrimGeo, cyanTrimGeo);
+        const woodTrimMat = this.assets.getWoodTrimMaterial();
+        const cyanTrimMat = this.assets.getCyanTrimMaterial();
+
+        [-1, 1].forEach((side) => {
+          const wt = new THREE.Mesh(woodTrimGeo, woodTrimMat);
+          wt.position.set(side * (w / 2 - 0.08), h / 2 + 0.015, 0);
+          mesh.add(wt);
+
+          const ct = new THREE.Mesh(cyanTrimGeo, cyanTrimMat);
+          ct.position.set(side * (w / 2 + 0.06), -0.02, 0);
+          mesh.add(ct);
+        });
+      }
 
       // Slightly overlap consecutive deck physics colliders (+0.08m longitudinal) with flush Y-top to prevent seam snagging
       const physL = l + seamOverlap;
@@ -189,6 +285,101 @@ export class TrackBuilder {
           });
         }
       });
+    };
+
+    const addCurvedRibbon = ({
+      curve,
+      visualSegments = 48,
+      physicsSteps = 16,
+      width = 4.2,
+      height = 0.6,
+      mat,
+      railHeight = 1.35,
+      railW = 0.44,
+    }) => {
+      const visPts = curve.getPoints(visualSegments);
+      const deckGeo = buildRibbonGeometry(visPts, width, height, 4.2, 4.2);
+      disposableGeos.push(deckGeo);
+      const deckMesh = new THREE.Mesh(deckGeo, mat);
+      deckMesh.receiveShadow = true;
+      deckMesh.castShadow = true;
+      group.add(deckMesh);
+
+      // Warm-wood bevel border strips + cyan-blue layered outer fascia along smooth curve
+      const woodTrimMat = this.assets.getWoodTrimMaterial();
+      const cyanTrimMat = this.assets.getCyanTrimMaterial();
+      const stripeRailMat = this.assets.getStripeRailMaterial(12);
+
+      [-1, 1].forEach((side) => {
+        const bevelPts = [];
+        const cyanPts = [];
+        const railPts = [];
+        for (let i = 0; i < visPts.length; i++) {
+          const p = visPts[i];
+          const prev = visPts[Math.max(0, i - 1)];
+          const next = visPts[Math.min(visPts.length - 1, i + 1)];
+          const t = new THREE.Vector3().subVectors(next, prev).normalize();
+          const right = new THREE.Vector3(t.z, 0, -t.x).normalize();
+          const up = new THREE.Vector3().crossVectors(t, right).normalize();
+
+          bevelPts.push(p.clone().addScaledVector(right, side * (width / 2 - 0.08)).addScaledVector(up, height / 2 + 0.015));
+          cyanPts.push(p.clone().addScaledVector(right, side * (width / 2 + 0.06)).addScaledVector(up, -0.02));
+          railPts.push(p.clone().addScaledVector(right, side * (width / 2 + railW / 2 - 0.04)).addScaledVector(up, 0.3 + railHeight / 2 - 0.12));
+        }
+
+        const bevelGeo = buildRibbonGeometry(bevelPts, 0.16, 0.09, 1.5, 4.0);
+        const cyanGeo = buildRibbonGeometry(cyanPts, 0.14, height * 0.82, 1.5, 4.0);
+        const railGeo = buildRibbonGeometry(railPts, railW, railHeight, 1.4, 1.4);
+        disposableGeos.push(bevelGeo, cyanGeo, railGeo);
+
+        const bevelMesh = new THREE.Mesh(bevelGeo, woodTrimMat);
+        const cyanMesh = new THREE.Mesh(cyanGeo, cyanTrimMat);
+        const railMesh = new THREE.Mesh(railGeo, stripeRailMat);
+        railMesh.castShadow = true;
+        group.add(bevelMesh, cyanMesh, railMesh);
+      });
+
+      // Tight overlapping CANNON.Box physics colliders (deck + solid rails) aligned to curve segments
+      const physPts = curve.getPoints(physicsSteps);
+      const localUp = 0.3 + railHeight / 2 - 0.12;
+      const railOffsetX = width / 2 + railW / 2 - 0.04;
+
+      for (let i = 0; i < physicsSteps; i++) {
+        const a = physPts[i];
+        const b = physPts[i + 1];
+        const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+        const delta = new THREE.Vector3().subVectors(b, a);
+        const segHoriz = Math.hypot(delta.x, delta.z);
+        const yaw = Math.atan2(delta.x, delta.z);
+        const pitch = Math.atan2(-delta.y, Math.max(0.001, segHoriz));
+        const segLen = delta.length() + 0.28;
+
+        const deckBody = new CANNON.Body({
+          mass: 0,
+          material: this.materials.trackMat,
+          shape: new CANNON.Box(new CANNON.Vec3(width / 2, height / 2, segLen / 2)),
+        });
+        deckBody.position.set(mid.x, mid.y, mid.z);
+        deckBody.quaternion.setFromEuler(pitch, yaw, 0, 'YXZ');
+        deckBody.userData = { kind: 'deck' };
+        this.world.addBody(deckBody);
+        bodies.push(deckBody);
+
+        const railEuler = new THREE.Euler(pitch, yaw, 0, 'YXZ');
+        [-1, 1].forEach((side) => {
+          const rOff = new THREE.Vector3(side * railOffsetX, localUp, 0).applyEuler(railEuler);
+          const railBody = new CANNON.Body({
+            mass: 0,
+            material: this.materials.railMat,
+            shape: new CANNON.Box(new CANNON.Vec3(railW / 2, railHeight / 2, segLen / 2)),
+          });
+          railBody.position.set(mid.x + rOff.x, mid.y + rOff.y, mid.z + rOff.z);
+          railBody.quaternion.setFromEuler(pitch, yaw, 0, 'YXZ');
+          railBody.userData = { kind: 'rail' };
+          this.world.addBody(railBody);
+          bodies.push(railBody);
+        });
+      }
     };
 
     const spawnCoinLine = (points) => {
@@ -655,131 +846,107 @@ export class TrackBuilder {
       }
 
       case 's_curve_rails': {
-        const segs = 4;
-        const segLen = 9.5;
+        const totalLen = 38;
         const curveAmp = 2.6 + difficulty * 1.4;
-        let cx = startX;
-        let cz = startZ;
         const dirSign = variantSeed % 2 === 0 ? 1 : -1;
-        const offsets = [dirSign * curveAmp, -dirSign * curveAmp, -dirSign * curveAmp, dirSign * curveAmp];
+        const ctrlPts = [
+          new THREE.Vector3(startX, startY, startZ),
+          new THREE.Vector3(startX, startY, startZ + 1.5),
+          new THREE.Vector3(startX + dirSign * curveAmp, startY, startZ + totalLen * 0.27),
+          new THREE.Vector3(startX, startY, startZ + totalLen * 0.5),
+          new THREE.Vector3(startX - dirSign * curveAmp, startY, startZ + totalLen * 0.73),
+          new THREE.Vector3(startX, startY, startZ + totalLen - 1.5),
+          new THREE.Vector3(startX, startY, startZ + totalLen),
+        ];
+        const curve = new THREE.CatmullRomCurve3(ctrlPts, false, 'catmullrom', 0.5);
 
-        for (let i = 0; i < segs; i++) {
-          const dx = offsets[i];
-          const nx = cx + dx;
-          const midX = (cx + nx) / 2;
-          const yaw = Math.atan2(dx, segLen);
-          const actualLen = Math.hypot(dx, segLen) + 0.6;
+        addCurvedRibbon({
+          curve,
+          visualSegments: 48,
+          physicsSteps: 16,
+          width: 4.2,
+          height: 0.6,
+          mat: this.assets.getRoadMaterial(totalLen),
+          railHeight: 1.35,
+          railW: 0.44,
+        });
 
-          addBoxDeck({
-            cx: midX,
-            cy: startY,
-            cz: cz + segLen / 2,
-            w: 4.2,
-            h: 0.6,
-            l: actualLen,
-            rotY: yaw,
-            mat: this.assets.getRoadMaterial(actualLen),
-          });
-          addRailsForDeck({
-            cx: midX,
-            cy: startY,
-            cz: cz + segLen / 2,
-            w: 4.2,
-            l: Math.hypot(dx, segLen),
-            rotY: yaw,
-            height: 1.35,
-            railW: 0.44,
-            mat: railMat,
-            addJointPosts: true,
-          });
+        const coinPts = [];
+        for (let i = 1; i <= 8; i++) {
+          const pt = curve.getPoint(i / 9);
+          coinPts.push({ x: pt.x, y: pt.y + 0.3, z: pt.z });
+        }
+        spawnCoinLine(coinPts);
 
-          spawnCoinLine([
-            { x: lerp(cx, nx, 0.35), y: startY + 0.3, z: cz + segLen * 0.35 },
-            { x: lerp(cx, nx, 0.7), y: startY + 0.3, z: cz + segLen * 0.7 },
-          ]);
-
+        for (let i = 0; i <= 12; i++) {
+          const pt = curve.getPoint(i / 12);
           waypoints.push({
-            x: midX,
-            y: startY,
-            z: cz + segLen * 0.5,
-            width: 3.8,
-            sharpTurnAhead: true,
+            x: pt.x,
+            y: pt.y,
+            z: pt.z,
+            width: i === 0 || i === 12 ? 4.2 : 3.8,
+            sharpTurnAhead: i > 0 && i < 12,
           });
-          cx = nx;
-          cz += segLen;
         }
 
-        waypoints.push({ x: cx, y: startY, z: cz, width: 4.2 });
-        endX = cx;
+        endX = startX;
         endY = startY;
-        endZ = cz;
+        endZ = startZ + totalLen;
         break;
       }
 
       case 'spiral_drop_tube': {
-        const steps = 6;
-        const stepZ = 7.2;
-        const dropPerStep = 1.15;
+        const totalZ = 43.2;
+        const totalDrop = 6.9;
         const swingX = 2.4;
-        let cx = startX;
-        let cy = startY;
-        let cz = startZ;
-        waypoints.push({ x: startX, y: startY, z: startZ + 0.5, width: 4.1, sharpTurnAhead: true });
+        const ctrlPts = [new THREE.Vector3(startX, startY, startZ)];
+        for (let i = 1; i <= 7; i++) {
+          const frac = i / 8;
+          const easeDrop = frac * frac * (3 - 2 * frac);
+          const xOff = Math.sin(frac * Math.PI * 2) * swingX;
+          ctrlPts.push(new THREE.Vector3(startX + xOff, startY - easeDrop * totalDrop, startZ + frac * totalZ));
+        }
+        ctrlPts.push(new THREE.Vector3(startX, startY - totalDrop, startZ + totalZ));
+        const curve = new THREE.CatmullRomCurve3(ctrlPts, false, 'catmullrom', 0.5);
 
-        for (let i = 0; i < steps; i++) {
-          const tNext = ((i + 1) / steps) * Math.PI * 2;
-          const nextX = startX + Math.sin(tNext) * swingX;
-          const nextY = cy - dropPerStep;
-          const dx = nextX - cx;
-          const yaw = Math.atan2(dx, stepZ);
-          const pitch = Math.atan2(dropPerStep, Math.hypot(dx, stepZ));
-          const len = Math.hypot(dx, stepZ, dropPerStep) + 0.75;
+        addCurvedRibbon({
+          curve,
+          visualSegments: 64,
+          physicsSteps: 18,
+          width: 4.1,
+          height: 0.58,
+          mat: this.assets.getWoodMaterial(totalZ, 'plank'),
+          railHeight: 1.45,
+          railW: 0.44,
+        });
 
-          const midX = (cx + nextX) / 2;
-          const midY = (cy + nextY) / 2;
-          const midZ = cz + stepZ / 2;
+        const coinPts = [];
+        for (let i = 1; i <= 7; i++) {
+          const pt = curve.getPoint(i / 8);
+          coinPts.push({ x: pt.x, y: pt.y + 0.3, z: pt.z });
+        }
+        spawnCoinLine(coinPts);
 
-          addBoxDeck({
-            cx: midX,
-            cy: midY,
-            cz: midZ,
-            w: 4.1,
-            h: 0.58,
-            l: len,
-            rotX: pitch, // positive rotX tilts +Z downward
-            rotY: yaw,
-            mat: this.assets.getWoodMaterial(len, 'plank'),
+        for (let i = 0; i <= 12; i++) {
+          const pt = curve.getPoint(i / 12);
+          waypoints.push({
+            x: pt.x,
+            y: pt.y,
+            z: pt.z,
+            width: i === 0 || i === 12 ? 4.2 : 3.8,
+            sharpTurnAhead: i > 0 && i < 12,
           });
-          addRailsForDeck({
-            cx: midX,
-            cy: midY,
-            cz: midZ,
-            w: 4.1,
-            l: len,
-            rotX: pitch,
-            rotY: yaw,
-            height: 1.45,
-            railW: 0.44,
-            mat: railMat,
-            addJointPosts: true,
-          });
-
-          spawnCoinLine([{ x: midX, y: midY + 0.3, z: midZ }]);
-          waypoints.push({ x: midX, y: midY, z: midZ, width: 3.8, sharpTurnAhead: true });
-
-          cx = nextX;
-          cy = nextY;
-          cz += stepZ;
         }
 
-        // Level out landing pad (wide enough to catch outer spiral exit cleanly)
-        addBoxDeck({ cx, cy, cz: cz + 3, w: 6.6, h: 0.65, l: 6.6, mat: woodMat24 });
-        addRailsForDeck({ cx, cy, cz: cz + 3, w: 6.6, l: 6.6, mat: railMat, addJointPosts: true });
-        waypoints.push({ x: cx, y: cy, z: cz + 1.5, width: 5.0 });
-        waypoints.push({ x: cx, y: cy, z: cz + 6, width: 6.2 });
-        endX = cx;
-        endY = cy;
-        endZ = cz + 6;
+        const exitY = startY - totalDrop;
+        const exitZ = startZ + totalZ;
+        addBoxDeck({ cx: startX, cy: exitY, cz: exitZ + 3, w: 6.6, h: 0.65, l: 6.6, mat: woodMat24 });
+        addRailsForDeck({ cx: startX, cy: exitY, cz: exitZ + 3, w: 6.6, l: 6.6, mat: railMat, addJointPosts: true });
+        waypoints.push({ x: startX, y: exitY, z: exitZ + 1.5, width: 5.0 });
+        waypoints.push({ x: startX, y: exitY, z: exitZ + 6, width: 6.2 });
+        endX = startX;
+        endY = exitY;
+        endZ = exitZ + 6;
         break;
       }
 

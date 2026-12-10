@@ -73,20 +73,26 @@ export class GameWorld {
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.15;
     this.container.appendChild(this.renderer.domElement);
+
+    this.assets.setMaxAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
+
+    this.ambientFill = new THREE.AmbientLight('#fffcf5', 0.36);
+    this.scene.add(this.ambientFill);
 
     this.hemiLight = new THREE.HemisphereLight(
       this.activeBiome.hemiSky,
       this.activeBiome.hemiGround,
-      1.05
+      1.28
     );
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(this.activeBiome.sunColor, 1.45);
+    this.sunLight = new THREE.DirectionalLight(this.activeBiome.sunColor, 1.68);
     this.sunLight.position.set(16, 28, -12);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
@@ -180,16 +186,35 @@ export class GameWorld {
   }
 
   _initPlayerBall() {
-    const geo = new THREE.SphereGeometry(BALL_RADIUS, 32, 32);
-    this.ballMat = new THREE.MeshStandardMaterial({
+    const geo = new THREE.SphereGeometry(BALL_RADIUS, 36, 36);
+    this.ballMat = new THREE.MeshPhysicalMaterial({
       map: this.assets.getSkinTexture(this.selectedSkin),
-      roughness: 0.28,
-      metalness: 0.16,
+      roughness: 0.22,
+      metalness: 0.12,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.14,
     });
     this.ballMesh = new THREE.Mesh(geo, this.ballMat);
     this.ballMesh.castShadow = true;
     this.ballMesh.receiveShadow = true;
     this.scene.add(this.ballMesh);
+
+    const shadowGeo = new THREE.CircleGeometry(BALL_RADIUS * 1.25, 28);
+    shadowGeo.rotateX(-Math.PI / 2);
+    this.dropShadowMat = new THREE.MeshBasicMaterial({
+      map: this.assets.getBallShadowTexture(),
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    this.dropShadowMesh = new THREE.Mesh(shadowGeo, this.dropShadowMat);
+    this.dropShadowMesh.renderOrder = 2;
+    this.scene.add(this.dropShadowMesh);
+    this._shadowRay = new CANNON.Ray();
+    this._shadowResult = new CANNON.RaycastResult();
+    this._camYSmoothed = 1.35;
 
     this.playerBody = new CANNON.Body({
       mass: 2.2,
@@ -368,6 +393,7 @@ export class GameWorld {
     this._placeBallAt(this.lastCheckpoint);
     this.camera.position.set(0, 6.0, -7.5);
     this.camLookTarget.set(0, 0.8, 8);
+    this._camYSmoothed = this.lastCheckpoint.y;
   }
 
   _placeBallAt(pt) {
@@ -513,6 +539,7 @@ export class GameWorld {
     const bVel = this.playerBody.velocity;
     this.ballMesh.position.copy(bPos);
     this.ballMesh.quaternion.copy(this.playerBody.quaternion);
+    this._updateDropShadow(bPos);
 
     for (const seg of this.activeSegments) {
       seg.update(dt, this.elapsed);
@@ -725,36 +752,80 @@ export class GameWorld {
     if (dirty) posAttr.needsUpdate = true;
   }
 
+  _updateDropShadow(bPos) {
+    if (!this.dropShadowMesh || this.isFallen) {
+      if (this.dropShadowMesh) this.dropShadowMesh.visible = false;
+      return;
+    }
+    this._shadowResult.reset();
+    this._shadowRay.from.set(bPos.x, bPos.y - 0.1, bPos.z);
+    this._shadowRay.to.set(bPos.x, bPos.y - 12.0, bPos.z);
+    this._shadowRay.skipBackfaces = true;
+    this._shadowRay.intersectBodies(this.world.bodies.filter((b) => b.userData?.kind === 'deck'), this._shadowResult);
+
+    if (this._shadowResult.hasHit) {
+      const hitPt = this._shadowResult.hitPointWorld;
+      const hitN = this._shadowResult.hitNormalWorld;
+      const heightAbove = Math.max(0, bPos.y - BALL_RADIUS - hitPt.y);
+      if (heightAbove > 7.5) {
+        this.dropShadowMesh.visible = false;
+        return;
+      }
+      this.dropShadowMesh.visible = true;
+      this.dropShadowMesh.position.set(
+        hitPt.x + hitN.x * 0.025,
+        hitPt.y + hitN.y * 0.025,
+        hitPt.z + hitN.z * 0.025
+      );
+      const up = new THREE.Vector3(0, 1, 0);
+      const normal = new THREE.Vector3(hitN.x, hitN.y, hitN.z).normalize();
+      this.dropShadowMesh.quaternion.setFromUnitVectors(up, normal);
+
+      const scale = Math.max(0.32, 1.0 - heightAbove * 0.11);
+      this.dropShadowMesh.scale.setScalar(scale);
+      this.dropShadowMat.opacity = Math.max(0.08, 0.68 - heightAbove * 0.10);
+    } else {
+      this.dropShadowMesh.visible = false;
+    }
+  }
+
   _updateCamera(bPos, speed, dt) {
     const isVertical = window.innerHeight > window.innerWidth;
     const camBack = isVertical ? 9.4 : 8.4;
     const camHeight = isVertical ? 6.2 : 5.1;
 
-    const desiredPos = new THREE.Vector3(
-      bPos.x * 0.78,
-      Math.max(bPos.y + camHeight, this.lastCheckpoint.y - 2.0),
-      bPos.z - camBack
-    );
+    // Separate vertical smoothing absorbs plank seam micro-bounces while tracking real drops/ramps cleanly
+    const yRate = Math.abs(bPos.y - this._camYSmoothed) > 1.2 ? 9.5 : 5.8;
+    this._camYSmoothed += (bPos.y - this._camYSmoothed) * (1 - Math.exp(-dt * yRate));
+
+    const desiredX = bPos.x * 0.74;
+    const desiredY = Math.max(this._camYSmoothed + camHeight, this.lastCheckpoint.y - 2.0);
+    const desiredZ = bPos.z - camBack;
+
+    const smoothX = 1 - Math.exp(-dt * 6.5);
+    const smoothY = 1 - Math.exp(-dt * 7.2);
+    const smoothZ = 1 - Math.exp(-dt * 11.5);
+    this.camera.position.x += (desiredX - this.camera.position.x) * smoothX;
+    this.camera.position.y += (desiredY - this.camera.position.y) * smoothY;
+    this.camera.position.z += (desiredZ - this.camera.position.z) * smoothZ;
+
     const desiredLook = new THREE.Vector3(
-      bPos.x * 0.9,
-      bPos.y + 0.55,
+      bPos.x * 0.88,
+      this._camYSmoothed + 0.55,
       bPos.z + 7.2
     );
+    this.camLookTarget.lerp(desiredLook, 1 - Math.exp(-dt * 10.5));
+    this.camera.lookAt(this.camLookTarget);
 
     if (this.speedLinesEl) {
       const lineAlpha = speed > 15.0 && !this.isFallen ? Math.min(0.55, ((speed - 15.0) / 10.0) * 0.55) : 0;
       this.speedLinesEl.style.opacity = lineAlpha.toFixed(2);
     }
 
-    const smooth = 1 - Math.exp(-dt * 8.5);
-    this.camera.position.lerp(desiredPos, smooth);
-    this.camLookTarget.lerp(desiredLook, 1 - Math.exp(-dt * 11));
-    this.camera.lookAt(this.camLookTarget);
-
     // Subtle speed-based FOV kick layered on top of dual-layout FOV (64° vertical / 50° horizontal)
     const speedKick = Math.min(7.5, (speed / 24) * 7.5);
     const targetFov = this.baseFov + speedKick;
-    this.currentFov += (targetFov - this.currentFov) * (1 - Math.exp(-dt * 6));
+    this.currentFov += (targetFov - this.currentFov) * (1 - Math.exp(-dt * 5.5));
     if (Math.abs(this.camera.fov - this.currentFov) > 0.05) {
       this.camera.fov = this.currentFov;
       this.camera.updateProjectionMatrix();

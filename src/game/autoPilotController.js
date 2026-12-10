@@ -275,8 +275,8 @@ export class SmartAutoPilot {
     const errX = desiredX - ballPos.x;
 
     // PD controller for crisp, responsive steering (strict centerline lock on jump ramps)
-    const kp = rampLock ? 2.1 : isNarrow ? 1.45 : target.sharpTurnAhead ? 1.15 : 0.85;
-    const kd = rampLock ? 0.58 : isNarrow ? 0.32 : target.sharpTurnAhead ? 0.25 : 0.20;
+    const kp = rampLock ? 2.1 : isNarrow ? 1.75 : target.sharpTurnAhead ? 1.25 : 0.85;
+    const kd = rampLock ? 0.58 : isNarrow ? 0.42 : target.sharpTurnAhead ? 0.28 : 0.20;
     const steerX = Math.max(-1, Math.min(1, errX * kp - ballVel.x * kd));
 
     // Speed modulation: push hard on ramps, ease on tight curves/narrow bridges, brake/time moving hazards
